@@ -5,6 +5,8 @@ from models.smp import get_smp
 from models.yolov5 import get_yolov5
 from models.yolov6 import get_yolov6
 from models.ssd import get_ssd
+from . import smp as smp_mod
+
 MODELS = {
     # object detectors
     "yolov5": get_yolov5,
@@ -12,6 +14,7 @@ MODELS = {
     "ssd": get_ssd,
     # segmentation models
     "unet": get_smp("unet"),
+    # "smp_unet_vgg13": lambda classes, ckpt=None, **kw: smp_mod.get_model(classes=classes, ckpt=ckpt, encoder_name="vgg13"),
     "deeplabv3plus": get_deeplabv3plus,
 }
 

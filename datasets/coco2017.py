@@ -31,11 +31,11 @@ BAR_FORMAT = '{l_bar}{bar:10}{r_bar}{bar:-10b}'  # tqdm bar format
 LOCAL_RANK = int(os.getenv('LOCAL_RANK', -1))  # https://pytorch.org/docs/stable/elastic/run.html
 
 
-def coco2017_train(preprocessing=True):
-    return LoadImagesAndLabels("datasets/coco2017/coco/train2017.txt")
+def coco2017_train(preprocessing=True, **kwargs):
+    return LoadImagesAndLabels("datasets/coco2017/coco/val2017.txt")
 
 
-def coco2017_test(preprocessing=True):
+def coco2017_test(preprocessing=True, **kwargs):
     return LoadImagesAndLabels("datasets/coco2017/coco/val2017.txt")
 
 
