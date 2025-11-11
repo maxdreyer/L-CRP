@@ -1,0 +1,5 @@
+.venv
+datasets/*/
+output
+checkpoints
+__pycache__/

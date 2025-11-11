@@ -1,4 +1,5 @@
 import copy
+import os
 import math
 import warnings
 from typing import List, Dict, Union, Callable, Tuple, Iterable
@@ -23,6 +24,11 @@ class CondAttributionLocalization(CondAttribution):
     def __init__(self, model: torch.nn.Module):
         super().__init__(model)
         self.take_prediction = 0
+        # allow adjusting the detector score threshold via env to avoid empty relevance init
+        try:
+            self.score_threshold = float(os.getenv('LCRP_DET_THRESH', '0.25'))
+        except Exception:
+            self.score_threshold = 0.25
     def relevance_init(self, prediction, target_list, init_rel):
 
         if target_list:
@@ -36,7 +42,7 @@ class CondAttributionLocalization(CondAttribution):
                     if self.take_prediction != 0:
                         print("taking prediction num. ", k - 1, " (wanted ", self.take_prediction, ")")
                     r[i, best_bb_id, target] = torch.ones_like(r[i, best_bb_id, target]) * (
-                            prediction[i, best_bb_id, target] > 0.25)
+                            prediction[i, best_bb_id, target] > self.score_threshold)
             init_rel = r / (r.sum() + 1e-12)
         else:
             prediction = prediction.clamp(min=0)
@@ -142,9 +148,95 @@ class FeatureVisualizationMultiTarget(FeatureVisualization):
             concept_ids = [concept_ids]
 
         if mode == "relevance":
-            d_c_sorted, rel_c_sorted, rf_c_sorted = load_maximization(self.RelMax.PATH, layer_name)
+            try:
+                d_c_sorted, rel_c_sorted, rf_c_sorted = load_maximization(self.RelMax.PATH, layer_name)
+            except FileNotFoundError:
+                # Fallback: use Statistics if Maximization files don't exist
+                warnings.warn(f"Maximization files not found for layer {layer_name}, using Statistics as fallback")
+                # Statistics stores data differently - we need to aggregate across all targets
+                # For now, try to load from any available target and aggregate
+                all_d_indices, all_r_values = [], []
+                for t in range(len(self.dataset.class_names)):
+                    try:
+                        target_stats = load_statistics(self.RelStats.PATH, layer_name, t)
+                        td_indices = target_stats[0]  # shape: [n_samples, n_channels]
+                        tr_values = target_stats[1]   # shape: [n_samples, n_channels]
+                        all_d_indices.append(td_indices)
+                        all_r_values.append(tr_values)
+                    except FileNotFoundError:
+                        continue
+                
+                if len(all_d_indices) == 0:
+                    raise FileNotFoundError(f"Neither Maximization nor Statistics files found for layer {layer_name}")
+                
+                # Aggregate across all targets by taking max per channel
+                all_d_indices = np.stack(all_d_indices, axis=0)  # [n_targets, n_samples, n_channels]
+                all_r_values = np.stack(all_r_values, axis=0)    # [n_targets, n_samples, n_channels]
+                
+                # For each channel, find samples with max relevance across all targets
+                n_samples, n_channels = all_d_indices.shape[1], all_d_indices.shape[2]
+                d_c_sorted = np.zeros((n_samples, n_channels), dtype=np.int32)
+                rel_c_sorted = np.zeros((n_samples, n_channels), dtype=np.float32)
+                rf_c_sorted = np.zeros((n_samples, n_channels), dtype=np.int32)
+                
+                for c in range(n_channels):
+                    # Get max relevance per sample across targets for this channel
+                    max_vals = all_r_values[:, :, c].max(axis=0)  # [n_samples]
+                    max_indices = all_r_values[:, :, c].argmax(axis=0)  # [n_samples] - which target
+                    # Get corresponding data indices
+                    sample_indices = np.arange(n_samples)
+                    d_c_sorted[:, c] = all_d_indices[max_indices, sample_indices, c]
+                    rel_c_sorted[:, c] = max_vals
+                    rf_c_sorted[:, c] = 0  # No RF info in Statistics
+                
+                # Sort by relevance (descending) for each channel
+                for c in range(n_channels):
+                    sort_idx = np.argsort(rel_c_sorted[:, c])[::-1]
+                    d_c_sorted[:, c] = d_c_sorted[sort_idx, c]
+                    rel_c_sorted[:, c] = rel_c_sorted[sort_idx, c]
+                    rf_c_sorted[:, c] = rf_c_sorted[sort_idx, c]
+                    
         elif mode == "activation":
-            d_c_sorted, rel_c_sorted, rf_c_sorted = load_maximization(self.ActMax.PATH, layer_name)
+            try:
+                d_c_sorted, rel_c_sorted, rf_c_sorted = load_maximization(self.ActMax.PATH, layer_name)
+            except FileNotFoundError:
+                # Similar fallback for activation
+                warnings.warn(f"Activation Maximization files not found for layer {layer_name}, using Statistics as fallback")
+                all_d_indices, all_r_values = [], []
+                for t in range(len(self.dataset.class_names)):
+                    try:
+                        target_stats = load_statistics(self.ActStats.PATH, layer_name, t)
+                        td_indices = target_stats[0]
+                        tr_values = target_stats[1]
+                        all_d_indices.append(td_indices)
+                        all_r_values.append(tr_values)
+                    except FileNotFoundError:
+                        continue
+                
+                if len(all_d_indices) == 0:
+                    raise FileNotFoundError(f"Neither Activation Maximization nor Statistics files found for layer {layer_name}")
+                
+                all_d_indices = np.stack(all_d_indices, axis=0)
+                all_r_values = np.stack(all_r_values, axis=0)
+                
+                n_samples, n_channels = all_d_indices.shape[1], all_d_indices.shape[2]
+                d_c_sorted = np.zeros((n_samples, n_channels), dtype=np.int32)
+                rel_c_sorted = np.zeros((n_samples, n_channels), dtype=np.float32)
+                rf_c_sorted = np.zeros((n_samples, n_channels), dtype=np.int32)
+                
+                for c in range(n_channels):
+                    max_vals = all_r_values[:, :, c].max(axis=0)
+                    max_indices = all_r_values[:, :, c].argmax(axis=0)
+                    sample_indices = np.arange(n_samples)
+                    d_c_sorted[:, c] = all_d_indices[max_indices, sample_indices, c]
+                    rel_c_sorted[:, c] = max_vals
+                    rf_c_sorted[:, c] = 0
+                
+                for c in range(n_channels):
+                    sort_idx = np.argsort(rel_c_sorted[:, c])[::-1]
+                    d_c_sorted[:, c] = d_c_sorted[sort_idx, c]
+                    rel_c_sorted[:, c] = rel_c_sorted[sort_idx, c]
+                    rf_c_sorted[:, c] = rf_c_sorted[sort_idx, c]
         else:
             raise ValueError("`mode` must be `relevance` or `activation`")
 

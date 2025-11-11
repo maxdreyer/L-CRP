@@ -1,0 +1,22 @@
+{
+    "synthetic": {
+        "clutter": [0, 0, 0],
+        "building": [196, 30, 8],
+        "road": [102, 16, 239],
+        "tree": [11, 236, 9],
+        "vegetation": [153, 108, 6],
+        "moving_car": [242, 107, 146],
+        "vehicle": [242, 107, 146],
+        "human": [255, 255, 255]
+    },
+    "real": {
+        "clutter": [0, 0, 0],
+        "building": [128, 0, 0],
+        "road": [128, 64, 128],
+        "tree": [0, 128, 0],
+        "vegetation": [128, 128, 0],
+        "moving_car": [64, 0, 128],
+        "vehicle": [192, 0, 192],
+        "human": [64, 64, 0]
+    }
+}
